@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LiveRoom</title>
+    <link rel="icon" type="image/x-icon" href="./favicon.ico">
+    
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #6366f1; }
+        
+        @keyframes pulse-red {
+            0%, 100% { transform: scale(1); background-color: #ef4444; }
+            50% { transform: scale(1.08); background-color: #dc2626; box-shadow: 0 0 12px #ef4444; }
+        }
+        .recording-active { animation: pulse-red 1.2s infinite ease-in-out; }
+        
+        audio::-webkit-media-controls-enclosure { background-color: #0f172a; border-radius: 12px; }
+        audio::-webkit-media-controls-panel { background-color: #0f172a; }
+        audio::-webkit-media-controls-current-time-display,
+        audio::-webkit-media-controls-time-remaining-display { color: #94a3b8; }
+    </style>
+</head>
+<body class="bg-slate-900 h-screen w-screen flex overflow-hidden font-sans antialiased text-slate-200">
+
+    <div id="login-modal" class="fixed inset-0 bg-slate-950/90 backdrop-blur-md flex items-center justify-center z-50 transition-opacity duration-300">
+        <div class="bg-slate-800 border border-slate-700 p-8 rounded-2xl shadow-2xl max-w-md w-full mx-4 space-y-6">
+            <div class="text-center space-y-2">
+                <h3 class="text-xl font-bold text-white tracking-wide">Benvenuto su LiveRoom</h3>
+                <p class="text-sm text-slate-400">Configura il tuo profilo per accedere alla chat.</p>
+            </div>
+            <form id="login-form" class="space-y-5">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Nome Visualizzato</label>
+                    <input type="text" id="nickname-input" placeholder="Inserisci il tuo nome..." required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Immagine Profilo</label>
+                    <div class="flex items-center space-x-4 bg-slate-900 p-3 border border-slate-700 rounded-xl">
+                        <div id="preview-container" class="w-12 h-12 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-500 shrink-0 overflow-hidden">
+                            <i data-lucide="user" class="w-6 h-6"></i>
+                        </div>
+                        <label class="flex-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-medium py-2 px-3 rounded-lg cursor-pointer transition-colors text-center">
+                            Scegli un file...
+                            <input type="file" id="avatar-file" accept="image/*" class="hidden">
+                        </label>
+                    </div>
+                </div>
+                <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-3 rounded-xl transition-all duration-150">Entra nella Chat</button>
+            </form>
+        </div>
+    </div>
+
+    <div id="delete-confirm-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center z-50 transition-opacity duration-200 opacity-0">
+        <div class="bg-slate-800 border border-slate-700 p-6 rounded-2xl shadow-2xl max-w-sm w-full mx-4 text-center space-y-5 transform scale-95 transition-transform duration-200" id="delete-modal-box">
+            <div class="w-12 h-12 rounded-full bg-red-500/10 text-red-400 flex items-center justify-center mx-auto">
+                <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+            </div>
+            <div class="space-y-2">
+                <h4 class="text-base font-bold text-white">Eliminare il messaggio?</h4>
+                <p class="text-xs text-slate-400 leading-relaxed">Questa azione rimuoverà il messaggio per te e per tutti gli utenti connessi nella stanza. Non potrai annullarla.</p>
+            </div>
+            <div class="flex items-center space-x-3 pt-2">
+                <button id="btn-delete-cancel" class="flex-1 bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold py-2.5 rounded-xl transition-colors cursor-pointer">Annulla</button>
+                <button id="btn-delete-confirm" class="flex-1 bg-red-600 hover:bg-red-500 text-white text-xs font-semibold py-2.5 rounded-xl transition-colors shadow-lg shadow-red-600/10 cursor-pointer">Elimina</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="image-modal" class="fixed inset-0 bg-black/90 backdrop-blur-sm hidden items-center justify-center z-50 p-4 cursor-zoom-out" onclick="this.style.display='none'">
+        <img id="modal-img-target" class="max-w-full max-h-full rounded-lg object-contain shadow-2xl">
+    </div>
+
+    <aside class="w-80 bg-slate-950 border-r border-slate-800 flex flex-col justify-between hidden md:flex">
+        <div class="p-6 border-b border-slate-800">
+            <div class="flex items-center space-x-3">
+                <div class="w-10 h-10 shrink-0">
+                    <svg viewBox="0 0 512 512" class="w-full h-full drop-shadow-[0_4px_10px_rgba(99,102,241,0.4)]">
+                        <defs>
+                            <radialGradient id="bg-glow" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#1e1b4b" /><stop offset="100%" stop-color="#0f172a" /></radialGradient>
+                            <linearGradient id="lightning-grad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#6366f1" /><stop offset="50%" stop-color="#3b82f6" /><stop offset="100%" stop-color="#06b6d4" /></linearGradient>
+                            <filter id="neon-glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="12" result="blur" /><feComposite in="SourceGraphic" in2="blur" operator="over" /></filter>
+                        </defs>
+                        <circle cx="256" cy="256" r="240" fill="url(#bg-glow)" stroke="#334155" stroke-width="4" />
+                        <circle cx="256" cy="256" r="220" fill="none" stroke="#6366f1" stroke-width="2" stroke-dasharray="16 12" opacity="0.3" />
+                        <g filter="url(#neon-glow)"><path d="M280 40 L120 280 H250 L200 472 L400 224 H260 Z" fill="url(#lightning-grad)" stroke="#ffffff" stroke-width="2" stroke-linejoin="round" /></g>
+                    </svg>
+                </div>
+                <span class="font-bold text-lg tracking-wider bg-gradient-to-r from-indigo-400 to-cyan-400 bg-clip-text text-transparent">LIVEROOM</span>
+            </div>
+        </div>
+
+        <div class="flex-1 p-4 space-y-2 overflow-y-auto">
+            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider px-3 mb-3">Utenti Connessi</p>
+            <div id="online-users-list" class="space-y-2"></div>
+        </div>
+
+        <div class="p-4 bg-slate-900/50 border-t border-slate-800 flex items-center justify-between group">
+            <div class="flex items-center space-x-3 min-w-0">
+                <div id="my-avatar-container" class="shrink-0"></div>
+                <div class="min-w-0 flex-1">
+                    <p class="text-[10px] text-slate-500 uppercase tracking-wider font-semibold">Il tuo profilo</p>
+                    <p id="my-username" class="text-sm font-semibold text-slate-200 truncate">In attesa...</p>
+                </div>
+            </div>
+            <button id="edit-profile-btn" class="text-slate-400 hover:text-indigo-400 p-1.5 rounded-lg hover:bg-slate-800/60 transition-all cursor-pointer">
+                <i data-lucide="settings-2" class="w-4 h-4"></i>
+            </button>
+        </div>
+    </aside>
+
+    <section class="flex-1 flex flex-col h-full bg-slate-900">
+        <header class="h-16 bg-slate-900/80 backdrop-blur-md px-6 border-b border-slate-800 flex items-center justify-between z-10">
+            <div class="flex items-center space-x-3">
+                <h2 class="font-semibold text-base">chat-globale</h2>
+                <span class="h-4 w-[1px] bg-slate-700 mx-2"></span>
+                <p class="text-xs text-slate-400 flex items-center gap-1.5">
+                    <span class="inline-block w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span>
+                    <span id="user-count">1</span> utenti connessi
+                </p>
+            </div>
+        </header>
+
+        <main id="chat-messages" class="flex-1 overflow-y-auto p-6 space-y-6 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px]">
+            <div id="file-upload-loader" class="hidden sticky top-0 left-0 right-0 z-20 w-full bg-slate-900/90 backdrop-blur-sm border-b border-slate-800 pb-3 flex items-center justify-between px-2">
+                <div class="flex items-center space-x-3 min-w-0 flex-1">
+                    <div class="w-8 h-8 rounded-lg bg-indigo-600/10 text-indigo-400 flex items-center justify-center shrink-0">
+                        <i data-lucide="loader-2" class="w-4 h-4 animate-spin" id="loader-icon"></i>
+                    </div>
+                    <div class="min-w-0 flex-1 pr-4">
+                        <p class="text-xs font-semibold text-slate-300 truncate" id="loader-filename">Elaborazione file...</p>
+                        <div class="w-full bg-slate-800 h-1.5 rounded-full mt-1.5 overflow-hidden">
+                            <div id="loader-progress-bar" class="bg-indigo-500 h-full w-0 rounded-full transition-all duration-150"></div>
+                        </div>
+                    </div>
+                </div>
+                <span id="loader-percentage" class="text-[11px] font-mono font-bold text-indigo-400 shrink-0 bg-indigo-500/10 px-2 py-0.5 rounded-md border border-indigo-500/20">0%</span>
+            </div>
+        </main>
+
+        <footer class="p-4 bg-slate-900 border-t border-slate-800">
+            <form id="chat-form" class="max-w-5xl mx-auto flex items-center space-x-3 bg-slate-800/50 border border-slate-700/60 rounded-xl px-4 py-2 focus-within:ring-2 focus-within:ring-indigo-500/50 focus-within:border-indigo-500 transition-all">
+                <label class="text-slate-400 hover:text-indigo-400 transition-colors cursor-pointer p-1">
+                    <i data-lucide="paperclip" class="w-5 h-5"></i>
+                    <input type="file" id="chat-attachment" accept="image/*,audio/*,video/*,.pdf,.doc,.docx,.txt" class="hidden">
+                </label>
+                
+                <button type="button" id="record-audio-btn" class="text-slate-400 hover:text-red-400 transition-all p-1 flex items-center justify-center rounded-lg cursor-pointer" title="Registra nota vocale">
+                    <i data-lucide="mic" id="mic-icon" class="w-5 h-5"></i>
+                </button>
+                
+                <input type="text" id="message-input" placeholder="Invia un messaggio..." autocomplete="off" class="flex-1 bg-transparent text-sm py-2 text-slate-100 placeholder-slate-500 focus:outline-none" disabled>
+                
+                <button type="submit" id="send-btn" disabled class="bg-slate-700 text-slate-400 p-2 rounded-lg flex items-center justify-center opacity-50 cursor-not-allowed">
+                    <i data-lucide="send-horizontal" class="w-4 h-4"></i>
+                </button>
+            </form>
+        </footer>
+    </section>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        lucide.createIcons();
+
+        // Configurazione transazioni esplicite per stabilizzare la connessione WebSockets su Render
+        const socket = io({
+            transports: ['websocket', 'polling'],
+            upgrade: true
+        });
+
+        const chatMessages = document.getElementById('chat-messages');
+        const chatForm = document.getElementById('chat-form');
+        const messageInput = document.getElementById('message-input');
+        const sendBtn = document.getElementById('send-btn');
+        const userCountEl = document.getElementById('user-count');
+        const usersListEl = document.getElementById('online-users-list');
+        const attachmentInput = document.getElementById('chat-attachment');
+        const recordAudioBtn = document.getElementById('record-audio-btn');
+        const micIcon = document.getElementById('mic-icon');
+        const imgModal = document.getElementById('image-modal');
+        const modalImgTarget = document.getElementById('modal-img-target');
+        
+        const deleteConfirmModal = document.getElementById('delete-confirm-modal');
+        const deleteModalBox = document.getElementById('delete-modal-box');
+        const btnDeleteCancel = document.getElementById('btn-delete-cancel');
+        const btnDeleteConfirm = document.getElementById('btn-delete-confirm');
+        let idMessaggioDaEliminare = null; 
+        
+        const loginModal = document.getElementById('login-modal');
+        const loginForm = document.getElementById('login-form');
+        const nicknameInput = document.getElementById('nickname-input');
+        const avatarFileInput = document.getElementById('avatar-file');
+        const previewContainer = document.getElementById('preview-container');
+        
+        const myUsernameEl = document.getElementById('my-username');
+        const myAvatarContainer = document.getElementById('my-avatar-container');
+        const editProfileBtn = document.getElementById('edit-profile-btn');
+
+        // Elementi del Loader
+        const fileUploadLoader = document.getElementById('file-upload-loader');
+        const loaderFilename = document.getElementById('loader-filename');
+        const loaderProgressBar = document.getElementById('loader-progress-bar');
+        const loaderPercentage = document.getElementById('loader-percentage');
+
+        let currentUser = { username: "", avatarBase64: "" };
+        let activeUsersMap = {}; 
+        
+        let mediaRecorder;
+        let audioChunks = [];
+        let isRecording = false;
+
+        function checkSavedProfile() {
+            const savedName = localStorage.getItem('chat_nickname');
+            const savedAvatar = localStorage.getItem('chat_avatar');
+            if (savedName) {
+                currentUser.username = savedName;
+                currentUser.avatarBase64 = savedAvatar || "";
+                attivaChat();
+                loginModal.remove(); 
+            }
+        }
+
+        function attivaChat() {
+            myUsernameEl.textContent = currentUser.username;
+            myAvatarContainer.innerHTML = generateAvatarHTML(currentUser.username, currentUser.avatarBase64, true);
+            messageInput.disabled = false;
+            messageInput.placeholder = `Scrivi come ${currentUser.username}...`;
+            sendBtn.disabled = false;
+            sendBtn.className = "bg-indigo-600 hover:bg-indigo-500 text-white p-2 rounded-lg transition-all duration-150 active:scale-95 flex items-center justify-center";
+            
+            // Invia immediatamente i dati reali scelti al server
+            socket.emit('update-profile', { name: currentUser.username, avatar: currentUser.avatarBase64 });
+        }
+
+        setTimeout(checkSavedProfile, 100);
+
+        avatarFileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(event) {
+                    currentUser.avatarBase64 = event.target.result;
+                    previewContainer.innerHTML = `<img src="${currentUser.avatarBase64}" class="w-full h-full object-cover">`;
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        loginForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            currentUser.username = nicknameInput.value.trim();
+            localStorage.setItem('chat_nickname', currentUser.username);
+            localStorage.setItem('chat_avatar', currentUser.avatarBase64);
+            attivaChat();
+            loginModal.style.opacity = '0';
+            setTimeout(() => loginModal.style.display = 'none', 300);
+        });
+
+        editProfileBtn.addEventListener('click', () => {
+            nicknameInput.value = currentUser.username;
+            previewContainer.innerHTML = currentUser.avatarBase64 ? `<img src="${currentUser.avatarBase64}" class="w-full h-full object-cover">` : `<i data-lucide="user" class="w-6 h-6"></i>`;
+            lucide.createIcons();
+            document.body.appendChild(loginModal);
+            loginModal.style.display = 'flex';
+            setTimeout(() => loginModal.style.opacity = '1', 10);
+        });
+
+        // Gestione avanzamento visivo caricamenti
+        function showFileLoader(filename) {
+            loaderFilename.textContent = `Caricamento: ${filename}`;
+            loaderProgressBar.style.width = '0%';
+            loaderPercentage.textContent = '0%';
+            fileUploadLoader.classList.remove('hidden');
+        }
+
+        function updateFileLoaderProgress(percentage) {
+            loaderProgressBar.style.width = `${percentage}%`;
+            loaderPercentage.textContent = `${percentage}%`;
+        }
+
+        function hideFileLoader() {
+            fileUploadLoader.classList.add('hidden');
+        }
+
+        // Caricamento allegati con barra
+        attachmentInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            showFileLoader(file.name);
+            const reader = new FileReader();
+
+            reader.onprogress = (event) => {
+                if (event.lengthComputable) {
+                    const percentage = Math.round((event.loaded / event.total) * 100);
+                    updateFileLoaderProgress(percentage);
+                }
+            };
+
+            reader.onload = function(event) {
+                updateFileLoaderProgress(100);
+                
+                const msgObject = {
+                    id: 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+                    text: '',
+                    clientUsername: currentUser.username,
+                    clientAvatar: currentUser.avatarBase64
+                };
+
+                if (file.type.startsWith('image/')) msgObject.image = event.target.result;
+                else if (file.type.startsWith('audio/')) msgObject.audio = event.target.result;
+                else if (file.type.startsWith('video/')) msgObject.video = event.target.result;
+                else {
+                    msgObject.file = event.target.result;
+                    msgObject.fileName = file.name;
+                }
+
+                socket.emit('chat-message', msgObject);
+                attachmentInput.value = ''; 
+                setTimeout(hideFileLoader, 400);
+            };
+
+            reader.onerror = function() {
+                alert("Errore durante il caricamento.");
+                hideFileLoader();
+            };
+
+            reader.readAsDataURL(file);
+        });
+
+        // Registrazione Note Vocali
+        recordAudioBtn.addEventListener('click', async () => {
+            if (!isRecording) {
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    alert("Il browser non supporta la registrazione.");
+                    return;
+                }
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    mediaRecorder = new MediaRecorder(stream);
+                    audioChunks = [];
+
+                    mediaRecorder.ondataavailable = (event) => { audioChunks.push(event.data); };
+
+                    mediaRecorder.onstop = () => {
+                        showFileLoader("Nota Vocale.mp3");
+                        const audioBlob = new Blob(audioChunks, { type: 'audio/mp3' });
+                        const reader = new FileReader();
+                        
+                        reader.onprogress = (event) => {
+                            if (event.lengthComputable) {
+                                const percentage = Math.round((event.loaded / event.total) * 100);
+                                updateFileLoaderProgress(percentage);
+                            }
+                        };
+
+                        maxHttpBufferSize: 1e8,
+                        reader.onloadend = () => {
+                            updateFileLoaderProgress(100);
+                            socket.emit('chat-message', {
+                                id: 'msg_' + Date.now(),
+                                text: '',
+                                audio: reader.result,
+                                clientUsername: currentUser.username,
+                                clientAvatar: currentUser.avatarBase64
+                            });
+                            setTimeout(hideFileLoader, 400);
+                        };
+                        reader.readAsDataURL(audioBlob);
+                        stream.getTracks().forEach(track => track.stop());
+                    };
+
+                    mediaRecorder.start();
+                    isRecording = true;
+                    recordAudioBtn.className = "text-white p-1 flex items-center justify-center rounded-lg cursor-pointer recording-active";
+                    messageInput.placeholder = "Registrazione in corso... Clicca di nuovo per inviare.";
+                    messageInput.disabled = true;
+                } catch (err) {
+                    alert("Accesso al microfono negato.");
+                }
+            } else {
+                mediaRecorder.stop();
+                isRecording = false;
+                recordAudioBtn.className = "text-slate-400 hover:text-red-400 transition-all p-1 flex items-center justify-center rounded-lg cursor-pointer";
+                messageInput.placeholder = `Scrivi come ${currentUser.username}...`;
+                messageInput.disabled = false;
+            }
+        });
+
+        window.richiediEliminazione = function(msgId) {
+            idMessaggioDaEliminare = msgId;
+            deleteConfirmModal.style.display = 'flex';
+            setTimeout(() => {
+                deleteConfirmModal.style.opacity = '1';
+                deleteModalBox.style.transform = 'scale(1)';
+            }, 10);
+        }
+
+        function chiudiModaleElimina() {
+            deleteConfirmModal.style.opacity = '0';
+            deleteModalBox.style.transform = 'scale(0.95)';
+            setTimeout(() => {
+                deleteConfirmModal.style.display = 'none';
+                idMessaggioDaEliminare = null;
+            }, 200);
+        }
+
+        btnDeleteCancel.addEventListener('click', chiudiModaleElimina);
+        
+        btnDeleteConfirm.addEventListener('click', () => {
+            if (idMessaggioDaEliminare) {
+                socket.emit('chat-message', { id: idMessaggioDaEliminare, text: 'CHAT_DELETE_ACTION' });
+                chiudiModaleElimina();
+            }
+        });
+
+        // Ricezione lista utenti mappata direttamente (Risolve il conteggio instabile su Render)
+        socket.on('update-users', (usersMap) => {
+            activeUsersMap = usersMap;
+            
+            // Filtra ed elimina dal conteggio numerico i nomi temporanei non ancora pronti
+            const validUsersCount = Object.values(usersMap).filter(u => u.name && !u.name.startsWith('Utente_')).length;
+            
+            // Se l'utente locale si è registrato ma non è conteggiato (micro-ritardo), garantiamo almeno 1 utente
+            userCountEl.textContent = validUsersCount > 0 ? validUsersCount : 1;
+            renderUsersSidebar();
+        });
+
+        socket.on('system-message', (text) => {
+            const div = document.createElement('div');
+            div.className = "flex justify-center my-1 animate-fade-in";
+            div.innerHTML = `<span class="text-xs bg-slate-800/40 text-slate-500 px-3 py-1 rounded-md border border-slate-800">${text}</span>`;
+            chatMessages.appendChild(div);
+            autoScroll();
+        });
+
+        chatForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            if (messageInput.value.trim() === '') return;
+
+            socket.emit('chat-message', {
+                id: 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+                text: messageInput.value,
+                clientUsername: currentUser.username,
+                clientAvatar: currentUser.avatarBase64
+            });
+            messageInput.value = '';
+        });
+
+        // Rendering pulito e sicuro dei messaggi in formato Oggetto JSON
+        socket.on('chat-message', (data) => {
+            if (data.text === 'CHAT_DELETE_ACTION') {
+                const elementoMessaggio = document.getElementById(data.id);
+                if (elementoMessaggio) {
+                    elementoMessaggio.innerHTML = `
+                        <div class="flex items-center space-x-2 text-xs text-slate-500 italic p-2 bg-slate-950/20 border border-slate-800/50 rounded-xl max-w-max">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5 text-slate-600"></i>
+                            <span>Questo messaggio è stato eliminato</span>
+                        </div>`;
+                    lucide.createIcons();
+                }
+                return;
+            }
+
+            // Ignoriamo la stampa a schermo se per qualche motivo il server ha preso il nome provvisorio
+            if (data.username && data.username.startsWith('Utente_')) return;
+
+            const isMe = data.username === currentUser.username;
+            let finalBodyHTML = '';
+            
+            if (data.image) {
+                finalBodyHTML = `<img src="${data.image}" class="mt-2 max-w-xs max-h-60 rounded-lg object-cover border border-slate-700 cursor-zoom-in hover:brightness-90 transition-all" onclick="zoomImage('${data.image}')">`;
+            } else if (data.audio) {
+                finalBodyHTML = `
+                    <div class="mt-2 bg-gradient-to-r from-slate-950 to-slate-900 border border-indigo-500/20 p-3 rounded-2xl max-w-sm flex flex-col gap-2 shadow-xl">
+                        <div class="flex items-center space-x-2 text-xs font-semibold tracking-wide text-indigo-400">
+                            <span class="flex h-2 w-2 rounded-full bg-indigo-500 animate-pulse"></span>
+                            <i data-lucide="mic" class="w-3.5 h-3.5"></i>
+                            <span>NOTA VOCALE</span>
+                        </div>
+                        <audio controls src="${data.audio}" class="w-full h-8 filter drop-shadow-sm"></audio>
+                    </div>`;
+            } else if (data.video) {
+                finalBodyHTML = `
+                    <div class="mt-2 bg-gradient-to-r from-slate-950 to-slate-900 border border-slate-800 p-2 rounded-2xl max-w-sm flex flex-col gap-2 shadow-xl">
+                        <div class="flex items-center space-x-2 text-xs font-semibold tracking-wide text-cyan-400">
+                            <span class="flex h-2 w-2 rounded-full bg-cyan-500 animate-pulse"></span>
+                            <i data-lucide="video" class="w-3.5 h-3.5"></i>
+                            <span class="truncate">Video Ricevuto</span>
+                        </div>
+                        <div class="rounded-xl overflow-hidden bg-black border border-slate-800">
+                            <video controls src="${data.video}" class="w-full h-auto max-h-52 object-contain" preload="metadata"></video>
+                        </div>
+                    </div>`;
+            } else if (data.file) {
+                finalBodyHTML = `
+                    <a href="${data.file}" download="${data.fileName}" class="mt-2 inline-flex items-center space-x-3 bg-slate-800 hover:bg-slate-750 border border-slate-700/80 px-4 py-2.5 rounded-xl transition-all max-w-xs group/file">
+                        <i data-lucide="file-text" class="w-5 h-5 text-indigo-400 group-hover/file:scale-110 transition-transform"></i>
+                        <div class="min-w-0 flex-1">
+                            <p class="text-xs text-slate-200 font-medium truncate">${data.fileName}</p>
+                            <p class="text-[10px] text-emerald-400 flex items-center gap-0.5 mt-0.5"><i data-lucide="download" class="w-2.5 h-2.5"></i> Scarica file</p>
+                        </div>
+                    </a>`;
+            }
+
+            const deleteButtonHTML = isMe ? `
+                <button onclick="richiediEliminazione('${data.id}')" class="opacity-0 group-hover:opacity-100 p-1 rounded-md text-slate-500 hover:text-red-400 hover:bg-slate-800 transition-all cursor-pointer self-start" title="Elimina messaggio">
+                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>` : '';
+
+            const msgHTML = `
+                <div id="${data.id}" class="flex items-start justify-between group p-1 rounded-lg ${isMe ? 'bg-indigo-600/5' : 'hover:bg-slate-800/20'} transition-all">
+                    <div class="flex items-start space-x-3 min-w-0 flex-1">
+                        <div class="shrink-0 shadow-sm">${generateAvatarHTML(data.username, data.avatar, isMe)}</div>
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-baseline space-x-2">
+                                <span class="text-sm font-semibold ${isMe ? 'text-indigo-400' : 'text-slate-200'}">${isMe ? 'Tu' : data.username}</span>
+                                <span class="text-[10px] text-slate-500">${data.time}</span>
+                            </div>
+                            ${data.text ? `<p class="text-sm text-slate-300 mt-1 break-words leading-relaxed">${escapeHTML(data.text)}</p>` : ''}
+                            ${(data.image || data.audio || data.video || data.file) ? finalBodyHTML : ''}
+                        </div>
+                    </div>
+                    ${deleteButtonHTML}
+                </div>
+            `;
+            
+            chatMessages.insertAdjacentHTML('beforeend', msgHTML);
+            lucide.createIcons();
+            autoScroll();
+        });
+
+        // Gestione Sidebar: Sincronizzazione dinamica dei nomi scelti escludendo stringhe "Utente_"
+        function renderUsersSidebar() {
+            usersListEl.innerHTML = "";
+            
+            // Il proprio account viene mostrato sempre per primo
+            usersListEl.insertAdjacentHTML('beforeend', `
+                <div class="flex items-center space-x-3 bg-slate-900/40 px-3 py-2 rounded-xl border border-slate-800">
+                    ${generateAvatarHTML(currentUser.username, currentUser.avatarBase64, true)}
+                    <span class="text-sm font-medium text-indigo-400 truncate">${currentUser.username || 'Tu'} (Tu)</span>
+                </div>
+            `);
+
+            // Mappa gli altri utenti reali
+            const renderedNames = new Set([currentUser.username]); 
+
+            for (const key in activeUsersMap) {
+                const u = activeUsersMap[key];
+                if (u.name && !u.name.startsWith('Utente_') && !renderedNames.has(u.name)) {
+                    renderedNames.add(u.name);
+                    usersListEl.insertAdjacentHTML('beforeend', `
+                        <div class="flex items-center space-x-3 px-3 py-2 rounded-xl hover:bg-slate-900/30 transition-all">
+                            ${generateAvatarHTML(u.name, u.avatar, false)}
+                            <span class="text-sm font-medium text-slate-300 truncate">${u.name}</span>
+                        </div>
+                    `);
+                }
+            }
+        }
+
+        function zoomImage(src) {
+            modalImgTarget.src = src;
+            imgModal.style.display = 'flex';
+        }
+
+        function generateAvatarHTML(name, avatarData, isMe) {
+            if (avatarData) {
+                return `<img src="${avatarData}" alt="${name}" class="w-9 h-9 rounded-xl object-cover border ${isMe ? 'border-indigo-500' : 'border-slate-700'}">`;
+            } else {
+                const iniziale = name ? name.charAt(0).toUpperCase() : '?';
+                const coloreSfondo = isMe ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 border border-slate-700';
+                return `<div class="w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold ${coloreSfondo}">${iniziale}</div>`;
+            }
+        }
+
+        function escapeHTML(str) {
+            return str.replace(/[&<>'"]/g, tag => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[tag] || tag));
+        }
+
+        function autoScroll() {
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+    </script>
+</body>
+</html>
